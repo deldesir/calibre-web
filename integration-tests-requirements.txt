@@ -26,7 +26,7 @@ splinter==0.21.0
 trio==0.27.0
 trio-websocket==0.11.1
 typing_extensions==4.12.2
-urllib3==2.2.3
+urllib3==2.8.0
 webdriver-auto-update==1.2.1
 webdriver-manager==4.0.2
 websocket-client==1.8.0
