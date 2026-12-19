@@ -2,7 +2,7 @@ import os
 import re
 
 from . import logger
-from .constants import XKLB_DB_FILE
+from .constants import BASE_DIR, XKLB_DB_FILE
 from .subproc_wrapper import process_open
 
 log = logger.create()
@@ -10,7 +10,7 @@ log = logger.create()
 def get_search_terms(term):
     """Perform a search against xklb-metadata.db"""
     video_titles = []
-    lb_executable = os.getenv("LB_WRAPPER", "lb-wrapper")
+    lb_executable = os.getenv("LB_WRAPPER", os.path.join(BASE_DIR, "scripts", "lb-wrapper"))
 
     if term:
         subprocess_args = [lb_executable, "search", term]
