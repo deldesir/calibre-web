@@ -38,12 +38,12 @@ $(function () {
     }
 
     function populateForm (book) {
-        tinymce.get("description").setContent(book.description);
+        tinymce.get("comments").setContent(book.description);
         var uniqueTags = getUniqueValues('tags', book)
         var uniqueLanguages = getUniqueValues('languages', book)
         var ampSeparatedAuthors = (book.authors || []).join(" & ");
-        $("#bookAuthor").val(ampSeparatedAuthors);
-        $("#book_title").val(book.title);
+        $("#authors").val(ampSeparatedAuthors);
+        $("#title").val(book.title);
         $("#tags").val(uniqueTags.join(", "));
         $("#languages").val(uniqueLanguages.join(", "));
         $("#rating").data("rating").setValue(Math.round(book.rating));
@@ -103,11 +103,11 @@ $(function () {
                         });
                     }
                     else {
-                        $("#meta-info").html("<p class=\"text-danger\">" + msg.no_result + "!</p>" + $("#meta-info")[0].innerHTML)
+                        $("#meta-info").html("<p class=\"text-danger\">" + msg.no_result + "</p>");
                     }
                 },
                 error: function error() {
-                    $("#meta-info").html("<p class=\"text-danger\">" + msg.search_error + "!</p>" + $("#meta-info")[0].innerHTML);
+                    $("#meta-info").html("<p class=\"text-danger\">" + msg.search_error + "</p>");
                 },
             });
         }
@@ -125,19 +125,20 @@ $(function () {
                     if (provider.active) {
                         checked = "checked";
                     }
-                    var $provider_button = '<input type="checkbox" id="show-' + provider.name + '" class="pill" data-initial="' + provider.initial + '" data-control="' + provider.id + '" ' + checked + '><label for="show-' + provider.name + '">' + provider.name + ' <span class="glyphicon glyphicon-ok"></span></label>'
+                    var $provider_button = '<input type="checkbox" id="show-' + provider.name + '" class="btn-check metadata-provider-toggle" data-initial="' + provider.initial + '" data-control="' + provider.id + '" autocomplete="off" ' + checked + '><label class="btn btn-primary btn-sm mb-1 me-1" for="show-' + provider.name + '">' + provider.name + '</label>';
                     $("#metadata_provider").append($provider_button);
                 });
             },
         });
     }
 
-    $(document).on("change", ".pill", function () {
+    $(document).on("change", ".metadata-provider-toggle", function () {
         var element = $(this);
         var id = element.data("control");
-        var initial = element.data("initial");
+        var initial = String(element.data("initial")) === "true";
         var val = element.prop('checked');
         var params = {id : id, value: val};
+        $('[data-related="' + id + '"]').toggleClass("d-none", !val);
         if (!initial) {
             params['initial'] = initial;
             params['query'] = keyword;
@@ -172,7 +173,7 @@ $(function () {
 
     $("#get_meta").click(function () {
         populate_provider();
-        var bookTitle = $("#book_title").val();
+        var bookTitle = $("#title").val();
         $("#keyword").val(bookTitle);
         keyword = bookTitle;
         doSearch(bookTitle);
