@@ -1,4 +1,3 @@
-import os
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -7,10 +6,11 @@ from markupsafe import Markup
 from cps import ub
 from cps.tasks.download import url_link, guest_user
 
-from cps.constants import XKLB_DB_FILE, MAX_VIDEOS_PER_DOWNLOAD
+from cps.constants import XKLB_DB_FILE, MAX_VIDEOS_PER_DOWNLOAD, LB_WRAPPER
 from cps.services.worker import WorkerThread
-from cps.tasks.download import TaskDownload
+from cps.tasks.download import TaskDownload, lb_wrapper_env
 from cps.services.worker import CalibreTask, STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
+from cps.tasks.download import format_duration
 from cps.subproc_wrapper import process_open
 from .. import logger
 
@@ -42,7 +42,7 @@ class TaskMetadataExtract(CalibreTask):
 
     def _execute_subprocess(self, subprocess_args):
         try:
-            p = process_open(subprocess_args, newlines=True)
+            p = process_open(subprocess_args, env=lb_wrapper_env(), newlines=True)
             while p.poll() is None:
                 line = p.stdout.readline()
                 if "[download] Downloading playlist:" in line:
@@ -125,7 +125,7 @@ class TaskMetadataExtract(CalibreTask):
 
     def _update_metadata(self, requested_urls):
         failed_urls = []
-        subprocess_args_list = [[os.getenv("LB_WRAPPER", "lb-wrapper"), "tubeadd", requested_url] for requested_url in requested_urls.keys()]
+        subprocess_args_list = [[LB_WRAPPER, "tubeadd", requested_url] for requested_url in requested_urls.keys()]
 
         for index, subprocess_args in enumerate(subprocess_args_list):
             try:
@@ -167,7 +167,7 @@ class TaskMetadataExtract(CalibreTask):
             total_duration = sum(url_data["duration"] for url_data in requested_urls.values())
             self.message = Markup("{}<br><br>Number of Videos: {}/{}<br>Total Duration: {}").format(
                 self.media_url_link, index + 1, num_requested_urls,
-                datetime.utcfromtimestamp(total_duration).strftime('%H:%M:%S'))
+                format_duration(total_duration))
             if self.shelf_title:
                 # A link relative to the Tasks page, which sits at the top of Calibre-Web's address
                 self.message += Markup("<br><br>Shelf Title: <a href='shelf/{}' target='_blank'>{}</a>").format(self.shelf_id, self.shelf_title)
@@ -188,8 +188,7 @@ class TaskMetadataExtract(CalibreTask):
         self.stat = STAT_STARTED
         self.progress = 0
 
-        lb_executable = os.getenv("LB_WRAPPER", "lb-wrapper")
-        subprocess_args = [lb_executable, "tubeadd", self.media_url]
+        subprocess_args = [LB_WRAPPER, "tubeadd", self.media_url]
 
         p = self._execute_subprocess(subprocess_args)
         if p is None:

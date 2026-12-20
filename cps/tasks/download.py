@@ -2,6 +2,7 @@ import os
 import re
 import select
 import sqlite3
+import sys
 from datetime import datetime
 from flask_babel import lazy_gettext as N_, gettext as _
 from datetime import timezone
@@ -10,7 +11,7 @@ from markupsafe import escape, Markup
 from sqlalchemy import func
 from cps import app, ub
 
-from cps.constants import XKLB_DB_FILE, EXTENSIONS_VIDEO
+from cps.constants import XKLB_DB_FILE, EXTENSIONS_VIDEO, LB_WRAPPER
 from cps.services.worker import CalibreTask, STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
 from cps.subproc_wrapper import process_open
 from .. import logger
@@ -21,9 +22,27 @@ log = logger.create()
 VIDEO_EXTENSIONS = tuple("." + ext for ext in EXTENSIONS_VIDEO)
 
 
+def lb_wrapper_env():
+    """In a virtual environment, put its bin folder first on PATH, so lb-wrapper
+    uses the lb and yt-dlp installed with Calibre-Web from requirements.txt."""
+    env = os.environ.copy()
+    path = env.get("PATH") or os.defpath
+    if sys.prefix != sys.base_prefix:
+        path = os.pathsep.join([os.path.dirname(sys.executable), path])
+    env["PATH"] = path
+    return env
+
+
 def find_downloaded_video(book_path):
     return next((os.path.join(book_path, name) for name in os.listdir(book_path)
                  if name.lower().endswith(VIDEO_EXTENSIONS)), None)
+
+
+def format_duration(seconds):
+    """Seconds as HH:MM:SS, with the hours counted past 24."""
+    minutes, seconds = divmod(int(float(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
 class TaskDownload(CalibreTask):
@@ -34,7 +53,7 @@ class TaskDownload(CalibreTask):
         self.media_url_link = url_link(media_url)
         self.current_user_name = current_user_name
         self.shelf_id = shelf_id
-        self.duration = datetime.utcfromtimestamp(int(duration)).strftime("%H:%M:%S") if duration else "unknown"
+        self.duration = format_duration(duration) if duration else "unknown"
         self.live_status = live_status
         self.start_time = self.end_time = datetime.now(timezone.utc)
         self.stat = STAT_WAITING
@@ -51,15 +70,13 @@ class TaskDownload(CalibreTask):
         self.stat = STAT_STARTED
         self.progress = 0
 
-        lb_executable = os.getenv("LB_WRAPPER", "lb-wrapper")
-
         if self.media_url:
-            subprocess_args = [lb_executable, "dl", self.media_url]
+            subprocess_args = [LB_WRAPPER, "dl", self.media_url]
             log.info("Subprocess args: %s", subprocess_args)
 
             # Execute the download process using process_open
             try:
-                p = process_open(subprocess_args, newlines=True)
+                p = process_open(subprocess_args, env=lb_wrapper_env(), newlines=True)
 
                 # Define the patterns for the subprocess output
                 # Equivalent Regex's: https://github.com/iiab/calibre-web/blob/8684ffb491244e15ab927dfb390114240e483eb3/scripts/lb-wrapper#L59-L60
