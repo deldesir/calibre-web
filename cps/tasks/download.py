@@ -38,6 +38,13 @@ def find_downloaded_video(book_path):
                  if name.lower().endswith(VIDEO_EXTENSIONS)), None)
 
 
+def format_duration(seconds):
+    """Seconds as HH:MM:SS, with the hours counted past 24."""
+    minutes, seconds = divmod(int(float(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
 class TaskDownload(CalibreTask):
     def __init__(self, task_message, media_url, current_user_name, shelf_id, duration, live_status):
         super(TaskDownload, self).__init__(task_message)
@@ -46,7 +53,7 @@ class TaskDownload(CalibreTask):
         self.media_url_link = url_link(media_url)
         self.current_user_name = current_user_name
         self.shelf_id = shelf_id
-        self.duration = datetime.utcfromtimestamp(int(duration)).strftime("%H:%M:%S") if duration else "unknown"
+        self.duration = format_duration(duration) if duration else "unknown"
         self.live_status = live_status
         self.start_time = self.end_time = datetime.now(timezone.utc)
         self.stat = STAT_WAITING
@@ -243,9 +250,3 @@ def guest_user(ub_session):
 def task_user(ub_session, user_name):
     """The user who asked for the task, or Guest if that account was renamed or deleted since"""
     return ub_session.query(ub.User).filter(ub.User.name == user_name).first() or guest_user(ub_session)
-
-
-def lb_address(url):
-    """The address as lb-wrapper takes it: an older lb-wrapper, which stays installed until the
-    calibre-web role is installed again, places it between single quotes"""
-    return url.replace("'", "%27")

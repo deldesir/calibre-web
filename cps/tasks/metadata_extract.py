@@ -10,6 +10,7 @@ from cps.constants import XKLB_DB_FILE, MAX_VIDEOS_PER_DOWNLOAD, LB_WRAPPER
 from cps.services.worker import WorkerThread
 from cps.tasks.download import TaskDownload, lb_wrapper_env
 from cps.services.worker import CalibreTask, STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
+from cps.tasks.download import format_duration
 from cps.subproc_wrapper import process_open
 from .. import logger
 
@@ -86,8 +87,7 @@ class TaskMetadataExtract(CalibreTask):
             rows = conn.execute(query).fetchall()
             requested_urls = {}
             for path, duration, live_status in rows:
-                # An address with a single quote is listed as unavailable: see lb_address()
-                if duration is not None and duration > 0 and "'" not in path:
+                if duration is not None and duration > 0:
                     requested_urls[path] = {"duration": duration, "live_status": live_status}
                 else:
                     self.unavailable.append(path)
@@ -166,7 +166,7 @@ class TaskMetadataExtract(CalibreTask):
             total_duration = sum(url_data["duration"] for url_data in requested_urls.values())
             self.message = Markup("{}<br><br>Number of Videos: {}/{}<br>Total Duration: {}").format(
                 self.media_url_link, index + 1, num_requested_urls,
-                datetime.utcfromtimestamp(total_duration).strftime('%H:%M:%S'))
+                format_duration(total_duration))
             if self.shelf_title:
                 # A link relative to the Tasks page, which sits at the top of Calibre-Web's address
                 self.message += Markup("<br><br>Shelf Title: <a href='shelf/{}' target='_blank'>{}</a>").format(self.shelf_id, self.shelf_title)
