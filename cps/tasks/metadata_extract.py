@@ -10,14 +10,15 @@ from cps.tasks.download import url_link, guest_user
 from cps.constants import XKLB_DB_FILE, MAX_VIDEOS_PER_DOWNLOAD, LB_WRAPPER
 from cps.services.worker import WorkerThread
 from cps.tasks.download import TaskDownload, lb_wrapper_env
-from cps.services.worker import CalibreTask, STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
+from cps.services.worker import STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
 from cps.tasks.download import format_duration
 from cps.subproc_wrapper import process_open
+from cps.tasks.process_task import ProcessTask
 from .. import logger
 
 log = logger.create()
 
-class TaskMetadataExtract(CalibreTask):
+class TaskMetadataExtract(ProcessTask):
     def __init__(self, task_message, media_url, current_user_name):
         super(TaskMetadataExtract, self).__init__(task_message)
         self.message = task_message
@@ -33,6 +34,7 @@ class TaskMetadataExtract(CalibreTask):
         self.shelf_id = None
         self.unavailable = []
         self.extractor_error = None
+        self.downloads = []
 
     def _format_media_url(self, media_url):
         return media_url.split("&")[0] if "&" in media_url else media_url
@@ -44,7 +46,8 @@ class TaskMetadataExtract(CalibreTask):
     def _execute_subprocess(self, subprocess_args):
         try:
             # Both outputs come through one pipe, read to its end: lb-wrapper stops at a pipe that is full
-            with process_open(subprocess_args, env=lb_wrapper_env(), serr=STDOUT) as p:
+            with process_open(subprocess_args, env=lb_wrapper_env(), serr=STDOUT, new_session=True) as p:
+                self.stop_on_cancel(p)
                 p.stdout.reconfigure(errors="replace")  # the two can cut each other's long lines inside a character
                 for line in p.stdout:
                     if "[download] Downloading playlist:" in line:
@@ -55,6 +58,8 @@ class TaskMetadataExtract(CalibreTask):
                         match = re.search(r"ERROR:\s+(?:\[[^]]+\]\s+)?(?:[^:]+:\s+)?(?P<message>.+)$", line)
                         if match:
                             self.extractor_error = match.group("message").strip()
+            if self.was_cancelled():
+                return None
             if p.returncode != 0:
                 error = self.extractor_error or f"process exited with status {p.returncode}"
                 self._set_failure(Markup("{} failed: {}").format(self.media_url_link, error))
@@ -129,7 +134,8 @@ class TaskMetadataExtract(CalibreTask):
         subprocess_args = ["yt-dlp", "--ignore-config", "--flat-playlist", "--playlist-end=20000",
                            "--extractor-args=youtubetab:approximate_date", "--print=%(timestamp)d %(webpage_url)s",
                            "--", *playlists]
-        with process_open(subprocess_args, env=lb_wrapper_env(), serr=DEVNULL) as p:
+        with process_open(subprocess_args, env=lb_wrapper_env(), serr=DEVNULL, new_session=True) as p:
+            self.stop_on_cancel(p)
             days = [line.strip().split(" ", 1) for line in p.stdout]
         if p.returncode != 0:
             log.warning("yt-dlp gave %s upload days for %s, then failed", len(days), self.media_url)
@@ -158,6 +164,10 @@ class TaskMetadataExtract(CalibreTask):
             task_download = TaskDownload(_("Downloading %(url)s...", url=requested_url),
                                          requested_url,
                                          self.current_user_name, self.shelf_id, duration=str(url_data["duration"]), live_status=url_data["live_status"])
+            self.downloads.append(task_download)
+            if self.was_cancelled():
+                task_download.cancel()
+                break
             WorkerThread.add(self.current_user_name, task_download)
             num_requested_urls = len(requested_urls)
             total_duration = sum(url_data["duration"] for url_data in requested_urls.values())
@@ -213,10 +223,12 @@ class TaskMetadataExtract(CalibreTask):
                 return
 
             elif self.is_playlist:
-                self._create_shelf()
                 self._add_upload_days(requested_urls, conn)
+                if self.was_cancelled():
+                    return
                 self._calculate_views_per_day(requested_urls, conn)
                 requested_urls = self._sort_and_limit_requested_urls(requested_urls)
+                self._create_shelf()
                 conn.execute("UPDATE playlists SET path = ? WHERE path = ?", (f"{self.media_url}&timestamp={int(datetime.now().timestamp())}", self.media_url))
             else:
                 try:
@@ -246,6 +258,12 @@ class TaskMetadataExtract(CalibreTask):
     def __str__(self):
         return f"Metadata fetch task for {self.media_url}"
 
+    def cancel(self):
+        """Cancel the downloads this task has started as well. Once it has finished, only those are left to cancel"""
+        super().cancel()
+        for download in list(self.downloads):
+            download.cancel()
+
     @property
-    def is_cancellable(self):
-        return True  # Change to True if the download task should be cancellable
+    def dead(self):
+        return super().dead and all(download.dead for download in self.downloads)

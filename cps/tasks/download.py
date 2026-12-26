@@ -13,8 +13,9 @@ from sqlalchemy import func
 from cps import app, ub
 
 from cps.constants import XKLB_DB_FILE, EXTENSIONS_VIDEO, LB_WRAPPER
-from cps.services.worker import CalibreTask, STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
+from cps.services.worker import STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
 from cps.subproc_wrapper import process_open
+from cps.tasks.process_task import ProcessTask
 from .. import logger
 from time import sleep
 
@@ -46,7 +47,7 @@ def format_duration(seconds):
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
-class TaskDownload(CalibreTask):
+class TaskDownload(ProcessTask):
     def __init__(self, task_message, media_url, current_user_name, shelf_id, duration, live_status):
         super(TaskDownload, self).__init__(task_message)
         self.message = task_message
@@ -79,7 +80,8 @@ class TaskDownload(CalibreTask):
             try:
                 # Nothing reads the script's error output here, and a pipe that fills up
                 # would stop the script.
-                p = process_open(subprocess_args, env=lb_wrapper_env(), serr=subprocess.DEVNULL, newlines=True)
+                p = process_open(subprocess_args, env=lb_wrapper_env(), serr=subprocess.DEVNULL, newlines=True, new_session=True)
+                self.stop_on_cancel(p)
 
                 # Define the patterns for the subprocess output
                 # Equivalent Regex's: https://github.com/iiab/calibre-web/blob/8684ffb491244e15ab927dfb390114240e483eb3/scripts/lb-wrapper#L59-L60
@@ -125,6 +127,10 @@ class TaskDownload(CalibreTask):
                     if select.select([p.stdout], [], [], 0.1)[0] and not p.stdout.readline():
                         break
                 p.wait()
+                self.refuse_cancel()  # from here on the video goes into the library
+                if self.was_cancelled():
+                    self.message = Markup("Downloading {}...").format(self.media_url_link)
+                    return
 
                 # Database operations
                 with sqlite3.connect(XKLB_DB_FILE) as conn:
@@ -237,10 +243,6 @@ class TaskDownload(CalibreTask):
 
     def __str__(self):
         return f"Download task for {self.media_url}"
-
-    @property
-    def is_cancellable(self):
-        return True
 
 
 def url_link(url):
