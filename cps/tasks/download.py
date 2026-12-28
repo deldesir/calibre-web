@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import select
@@ -16,19 +17,23 @@ from cps import app, config, db, isoLanguages, ub
 
 from cps.constants import XKLB_DB_FILE, EXTENSIONS_VIDEO, LB_WRAPPER
 from cps.file_helper import get_temp_dir
-from cps.services.worker import CalibreTask, STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
+from cps.services.worker import STAT_FINISH_SUCCESS, STAT_FAIL, STAT_STARTED, STAT_WAITING
 from cps.subproc_wrapper import process_open
+from cps.tasks.process_task import ProcessTask
 from .. import logger
-from time import sleep
+from urllib.parse import urlsplit
 
 log = logger.create()
 
+SLOW_AFTER = 120  # seconds without a line from lb-wrapper
 VIDEO_EXTENSIONS = tuple("." + ext for ext in EXTENSIONS_VIDEO)
 DB_TIMEOUT = 30  # seconds to wait while another program holds the download database, as lb does
 # Two-letter codes ISO 639-1 has replaced, which sites still send
 REPLACED_LANGUAGE_CODES = {"iw": "he", "in": "id", "ji": "yi", "jw": "jv", "mo": "ro"}
 # ISO 639-2's codes for no language, several, one without a code, or one not known
 NO_LANGUAGE_CODES = ("zxx", "mul", "mis", "und")
+# Where lb finds a copy of a video YouTube refuses, as in scripts/lb-wrapper
+ARCHIVES = ("https://web.archive.org/", "https://ghostarchive.org/", "https://preservetube.com/")
 
 
 def lb_wrapper_env():
@@ -60,20 +65,65 @@ def format_duration(seconds):
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
+class VideoProgress:
+    """How much of a video has come, from 0 to 1, read from lb-wrapper's lines. A picture and a sound that come apart are
+    two files: yt-dlp gives the size of each before the first, then xklb says how much of each has come"""
+
+    def __init__(self):
+        self.done = 0
+        self.shares = []  # what part of the video each file is
+        self._expect_first_file()
+
+    def _expect_first_file(self):
+        self.file = -1
+        self.whole = True  # the last line said 100 %
+        self.bytes = math.inf  # what the last line said has come of its file
+
+    def read(self, line):
+        sizes = re.match(r"\[file sizes\] (\[.*\])$", line)
+        if sizes:
+            files = json.loads(sizes[1]) or [{}]  # none are listed when it is one file
+            sizes = [file.get("filesize") for file in files]
+            if not all(sizes):
+                sizes = [file.get("tbr") or 128 for file in files]  # a sound often comes without its bitrate
+            self.shares = [size / sum(sizes) for size in sizes]
+            self._expect_first_file()
+            return
+        progress = re.match(r"downloading\s+([\d.]+)%.*\s(\d+|None) bytes$", line)
+        if not progress or not self.shares:
+            return
+        part = float(progress[1]) / 100
+        came = math.inf if progress[2] == "None" else int(progress[2])  # None: all of it was there already
+        # Fewer bytes than before begin the next file once this one is whole. Until then its download began again
+        if came == math.inf or self.whole and came < self.bytes:
+            if self.file < 0:
+                self.done = 0  # a new try counts again, from what is there already
+            self.file = min(self.file + 1, len(self.shares) - 1)  # subtitles after the last file add nothing
+        elif self.whole and part < 1:
+            self.done = 0  # 100 % was a guess, of a file whose size the site does not give
+        self.whole = part == 1
+        self.bytes = came
+        self.done = max(self.done, sum(self.shares[:self.file]) + self.shares[self.file] * part)
+
+
 def read_video_record(record_file, media_url):
-    """What the site reports about the video at this address, from the lines yt-dlp wrote to this file, one before and
-    one after each download (scripts/yt-dlp-record.conf). lb may have downloaded other videos too: every listed one
-    whose address holds this one. Empty when there is no line for the video."""
-    video_record = {}
+    """What the site reports about the video at this address, from the lines yt-dlp wrote to this file before and after
+    each download (scripts/yt-dlp-record.conf). lb may have downloaded other videos too: every listed one whose address
+    holds this one. A copy from a web archive says what YouTube itself did not. Empty when there is no line for the video."""
+    video_record, copy_record = {}, {}
     for line in record_file:
         try:
             record = json.loads(line)
         except ValueError as error:
             log.warning("A line on a downloaded video can't be read: %s", error)
             continue
-        if record.get("original_url") == media_url:
+        address = record.get("original_url") or ""
+        if address == media_url:
             video_record.update(record)
-    return video_record
+        # An archive's address ends with the video's id on YouTube, 11 characters
+        elif address.startswith(ARCHIVES) and address[-11:] in media_url:
+            copy_record.update(record, extractor_key="Youtube")
+    return {**copy_record, **video_record}
 
 
 def book_language(language):
@@ -81,6 +131,31 @@ def book_language(language):
     tag = str(language or "").lower().replace("_", "-").split("-")[0]
     code = isoLanguages.get_lang3(REPLACED_LANGUAGE_CODES.get(tag, tag))
     return code if code not in NO_LANGUAGE_CODES and isoLanguages.get(part3=code) else ""
+
+
+def video_author(record):
+    """Who published the video on its site, spelled as there, or "" where the site names nobody"""
+    name = str(record.get("uploader") or record.get("channel") or record.get("uploader_id") or "")
+    # For a page it has no name for, yt-dlp may give the address as the uploader
+    if name.lower() == "unknown" or name.removeprefix("www.") == record.get("webpage_url_domain"):
+        return ""
+    # the full-width signs, since Calibre-Web shows a plain | as a comma and takes a plain & for the start of another author
+    return name.replace("|", "\uff5c").replace("&", "\uff06")
+
+
+def video_publisher(record):
+    """The site by yt-dlp's name for it, such as "Youtube", or by its address where yt-dlp has no name for it"""
+    site = record.get("extractor_key")
+    if site and site not in ("Generic", "HTML5MediaEmbed"):
+        return str(site)
+    address = urlsplit("//{}".format(record.get("webpage_url_domain") or ""))
+    return (address.hostname or "").removeprefix("www.")
+
+
+def video_date(record):
+    """The day the video came out, "20261201" in the record, as "2026-12-01", or "" """
+    day = str(record.get("release_date") or record.get("upload_date") or "")
+    return "{}-{}-{}".format(day[:4], day[4:6], day[6:]) if day else ""
 
 
 def bring_waiting_back(conn):
@@ -110,7 +185,7 @@ def has_videos(conn):
     return "webpath" in [column[1] for column in conn.execute("PRAGMA table_info(media)")]
 
 
-class TaskDownload(CalibreTask):
+class TaskDownload(ProcessTask):
     def __init__(self, task_message, media_url, current_user_name, shelf_id, duration, live_status, playlist=None):
         super(TaskDownload, self).__init__(task_message)
         self.message = task_message
@@ -153,52 +228,44 @@ class TaskDownload(CalibreTask):
             try:
                 # Nothing reads the script's error output here, and a pipe that fills up
                 # would stop the script.
-                p = process_open(subprocess_args, env={**lb_wrapper_env(), "VIDEO_RECORD": record_file.name}, serr=subprocess.DEVNULL, newlines=True)
+                p = process_open(subprocess_args, env={**lb_wrapper_env(), "VIDEO_RECORD": record_file.name}, serr=subprocess.DEVNULL, newlines=True,
+                                 new_session=True)
+                self.stop_on_cancel(p)
 
-                # Define the patterns for the subprocess output
-                # Equivalent Regex's: https://github.com/iiab/calibre-web/blob/8684ffb491244e15ab927dfb390114240e483eb3/scripts/lb-wrapper#L59-L60
-                pattern_progress = r"^downloading"
-                pattern_success = r"\[{}\]:".format(self.media_url)
-
-                complete_progress_cycle = 0
-
-                last_progress_time = datetime.now(timezone.utc)
-                timeout = 120  # seconds
-
-                self.message = Markup("Downloading {}...").format(self.media_url_link)
+                downloading = Markup("Downloading {}...").format(self.media_url_link)
                 if self.live_status == "was_live":
-                    self.message += f" (formerly live video, length/duration {self.duration})"
-                while p.poll() is None:
-                    self.end_time = datetime.now(timezone.utc)
-                    # Check if there's data available to read
-                    rlist, _, _ = select.select([p.stdout], [], [], 0.1)
-                    if rlist:
-                        line = p.stdout.readline()
-                        if line:
-                            if re.search(pattern_success, line) or complete_progress_cycle == 4:
-                                # 2024-01-10: 99% (a bit arbitrary) is explained here...
-                                # https://github.com/iiab/calibre-web/pull/88#issuecomment-1885916421
-                                self.progress = 0.99
-                                break
-                            elif re.search(pattern_progress, line):
-                                percentage = int(re.search(r'\d+', line).group())
-                                if percentage < 100:
-                                    self.progress = min(0.99, (complete_progress_cycle + (percentage / 100)) / 4)
-                                if percentage == 100:
-                                    complete_progress_cycle += 1
-                                    last_progress_time = datetime.now(timezone.utc)
-                    else:
-                        elapsed_time = (datetime.now(timezone.utc) - last_progress_time).total_seconds()
-                        if elapsed_time >= timeout:
-                            self.message = Markup("{} is taking longer than expected. It could be a stuck download due to unavailable fragments (<a href='https://github.com/yt-dlp/yt-dlp/issues/2137' target='_blank'>yt-dlp/yt-dlp#2137</a>) and/or an error in xklb's media_check. Please wait as we keep trying. See <a href='https://github.com/iiab/calibre-web/pull/223' target='_blank'>#223</a> for more info.").format(self.media_url_link)
-                    sleep(0.1)
+                    downloading += f" (formerly live video, length/duration {self.duration})"
+                self.message = downloading
+                progress = VideoProgress()
+                rest = b""
+                last_output = None  # lb-wrapper first updates yt-dlp, and says nothing meanwhile
 
-                # A second or third try may still be writing: read on until the script ends
+                # lb-wrapper may try up to three times: read on until it ends
                 while p.poll() is None:
                     self.end_time = datetime.now(timezone.utc)
-                    if select.select([p.stdout], [], [], 0.1)[0] and not p.stdout.readline():
+                    if not select.select([p.stdout], [], [], 0.1)[0]:
+                        if last_output and self.progress < 0.99 and (self.end_time - last_output).total_seconds() >= SLOW_AFTER:
+                            self.message = Markup("{} is taking longer than expected. It could be a stuck download due to unavailable fragments (<a href='https://github.com/yt-dlp/yt-dlp/issues/2137' target='_blank'>yt-dlp/yt-dlp#2137</a>) and/or an error in xklb's media_check. Please wait as we keep trying. See <a href='https://github.com/iiab/calibre-web/pull/223' target='_blank'>#223</a> for more info.").format(self.media_url_link)
+                        continue
+                    # All there is, since readline() would keep the lines after the first from select()
+                    output = os.read(p.stdout.fileno(), 65536)
+                    if not output:
                         break
+                    last_output = self.end_time
+                    self.message = downloading
+                    *lines, rest = (rest + output).split(b"\n")
+                    for line in lines:
+                        progress.read(line.decode(errors="replace"))
+                    # 2024-01-10: 99% (a bit arbitrary) is explained here...
+                    # https://github.com/iiab/calibre-web/pull/88#issuecomment-1885916421
+                    self.progress = min(0.99, progress.done)
+                    if not progress.done and 1e6 <= progress.bytes < math.inf:  # of an unknown size
+                        self.message = downloading + f" {progress.bytes // 1000000} MB so far"
                 p.wait()
+                self.refuse_cancel()  # from here on the video goes into the library
+                self.message = downloading
+                if self.was_cancelled():
+                    return
 
                 # Database operations
                 with sqlite3.connect(XKLB_DB_FILE, timeout=DB_TIMEOUT) as conn:
@@ -241,7 +308,9 @@ class TaskDownload(CalibreTask):
                     # The downloaded files can be in another language than the video: a dubbed one
                     language = (book_language(video_record.get("language"))
                                 or book_language(video_record.get("video_language")))
-                    book_id, book_title, new_video_path = self._add_to_library(requested_file, languages=language)
+                    reported = {"author": video_author(video_record), "publisher": video_publisher(video_record),
+                                "pubdate": video_date(video_record)} if video_record else {}
+                    book_id, book_title, new_video_path = self._add_to_library(requested_file, languages=language, **reported)
                     # A link relative to the Tasks page, which sits at the top of Calibre-Web's address
                     file_downloaded = Markup('<a href="book/{}">{}</a>').format(book_id, book_title)
                     self.message = Markup("Successfully downloaded {} to <br><br>{}").format(self.media_url_link, file_downloaded)
@@ -389,10 +458,6 @@ class TaskDownload(CalibreTask):
 
     def __str__(self):
         return f"Download task for {self.media_url}"
-
-    @property
-    def is_cancellable(self):
-        return True
 
 
 def url_link(url):
