@@ -167,7 +167,9 @@ def set_bookmark(book_id, book_format):
                                               ub.Bookmark.format == book_format)).delete()
     if not bookmark_key:
         ub.session_commit()
-        return "", 204
+        # a player that reaches the end has no place to keep
+        message = edit_book_read_status(book_id, True) if request.form.get("finished") == "1" else ""
+        return (message, 400) if message else ("", 204)
 
     l_bookmark = ub.Bookmark(user_id=current_user.id,
                              book_id=book_id,
@@ -1912,7 +1914,9 @@ def read_book(book_id, book_format):
                 # a browser that opens a link names HTML first. A player or a download tool gets the video itself
                 if "text/html" in request.headers.get("Accept", ""):
                     response = make_response(render_title_template('watch.html', entry=book, title=book.title,
-                                                                   videoformat=fileExt))
+                                                                   videoformat=fileExt, bookmark=bookmark))
+                    # the browser's Back button asks for it again too, since the place where it starts has changed
+                    response.headers["Cache-Control"] = "no-store"
                 else:
                     response = video_page.send_file(video)
                 response.headers.add("Vary", "Accept")

@@ -17,10 +17,15 @@
   <header>
     <a id="back-button" href="{{ url_for('web.show_book', book_id=entry.id) }}">{{_('Back')}}</a>
     <h1 id="title">{{ title }}</h1>
+    <button id="start-over" type="button" hidden>{{_('Start over')}}</button>
   </header>
   <video id="video" controls autoplay playsinline preload="metadata"
          src="{{ url_for('web.serve_book', book_id=entry.id, book_format=videoformat, anyname=entry.id|string + '.' + videoformat) }}"
          data-subtitles="{{ url_for('web.video_subtitles', book_id=entry.id, book_format=videoformat) }}"
+         {% if current_user.is_authenticated %}
+         data-bookmark-url="{{ url_for('web.set_bookmark', book_id=entry.id, book_format=videoformat.upper()) }}"
+         data-bookmark="{{ bookmark.bookmark_key if bookmark }}" data-token="{{ csrf_token() }}"
+         {% endif %}
          {% if entry.has_cover %}poster="{{ url_for('web.get_cover', book_id=entry.id, resolution='og', c=entry|last_modified) }}"{% endif %}></video>
   <p id="unplayable" role="alert" hidden>
     {{_("This browser can't play this video.")}}

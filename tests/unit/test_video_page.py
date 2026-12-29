@@ -470,6 +470,22 @@ def test_a_browser_gets_the_page_before_ffmpeg_has_looked(site, monkeypatch):
 
 
 @needs_ffmpeg
+def test_the_page_is_told_where_the_video_was_left(site, monkeypatch):
+    left = SimpleNamespace(bookmark_key="62000")
+    kept = SimpleNamespace(first=lambda: left)
+    monkeypatch.setattr(web, "current_user", SimpleNamespace(is_authenticated=True, id=3, name="ann"))
+    monkeypatch.setattr(web.ub, "session", SimpleNamespace(query=lambda table: SimpleNamespace(filter=lambda which: kept)))
+    monkeypatch.setattr(web, "render_title_template", lambda template, **values: values["bookmark"].bookmark_key)
+    page = site("read_book", 1, "mp4", headers=BROWSER)
+
+    assert body(page) == b"62000"
+    # the Back button would show the page as it was, with the place of an earlier visit
+    assert page.headers["Cache-Control"] == "no-store"
+    assert "Cache-Control" not in site("read_book", 1, "mp4", headers=PLAYER).headers or \
+        "no-store" not in site("read_book", 1, "mp4", headers=PLAYER).headers["Cache-Control"]
+
+
+@needs_ffmpeg
 def test_the_page_then_asks_which_subtitles_there_are(site):
     site.file.with_name("Leçon 1.fr.srt").write_text(srt("Bonjour"))
 

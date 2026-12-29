@@ -186,7 +186,8 @@
             this.progressBuffer = 0;
           }
 
-          if (this.progressBuffer <= this.position) {
+          // not before it has gone to the place that was kept
+          if (!calibre.bookmark && this.progressBuffer <= this.position) {
 
             $.ajax(calibre.bookmarkUrl, {
               method: "post",
@@ -241,7 +242,7 @@
 
           $.ajax(calibre.bookmarkUrl, {
             method: "post",
-            data: { bookmark: this.position }
+            data: { csrf_token: $("input[name='csrf_token']").val(), bookmark: this.position }
           }).fail(function (xhr, status, error) {
             console.error(error);
           });
@@ -264,7 +265,11 @@
 
         onload: function (ok) {
 
-          sound.setPosition(calibre.bookmark);
+          // only once, since Firefox comes here again after a jump. A shorter file may have taken the place of the one that was left
+          if (calibre.bookmark && calibre.bookmark < this.duration) {
+            sound.setPosition(calibre.bookmark);
+          }
+          calibre.bookmark = "";
 
           if (ok) {
             dom.duration.innerHTML = getTime(this.duration, true);
@@ -322,7 +327,7 @@
 
           $.ajax(calibre.bookmarkUrl, {
             method: "post",
-            data: { bookmark: this.position }
+            data: { csrf_token: $("input[name='csrf_token']").val(), bookmark: this.position }
           }).fail(function (xhr, status, error) {
             console.error(error);
           });
@@ -333,9 +338,10 @@
 
         onfinish: function () {
 
+          // it is marked as read, and starts from the beginning the next time
           $.ajax(calibre.bookmarkUrl, {
             method: "post",
-            data: { bookmark: this.position }
+            data: { csrf_token: $("input[name='csrf_token']").val(), bookmark: "", finished: 1 }
           }).fail(function (xhr, status, error) {
             console.error(error);
           });

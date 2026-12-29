@@ -14,13 +14,18 @@ body {
 header {
     display: flex;
     flex: none;
+    /* on a narrow screen the title keeps its width, and what follows it goes to a line of its own */
+    flex-wrap: wrap;
     align-items: center;
     padding: 8px 12px;
 }
 
 #back-button,
+#start-over,
 #unplayable a {
     flex: none;
+    border: 0;
+    font: inherit;
     padding: 6px 12px;
     border-radius: 4px;
     background: #333;
@@ -30,14 +35,22 @@ header {
 
 #back-button:hover,
 #back-button:focus,
+#start-over:hover,
+#start-over:focus,
 #unplayable a:hover,
 #unplayable a:focus {
     background: #555;
 }
 
+#start-over {
+    margin: 4px 0;
+    cursor: pointer;
+}
+
 h1 {
+    flex: 1 1 150px;
     min-width: 0;
-    margin: 0 0 0 12px;
+    margin: 0 12px;
     overflow-wrap: break-word;
     font-size: 16px;
     font-weight: normal;
