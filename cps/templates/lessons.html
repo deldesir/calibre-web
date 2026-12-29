@@ -1,0 +1,10 @@
+{# On the page of a video or an audio file that was opened from a shelf: the one before it there, and the one after #}
+{% if previous or following %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/lessons.css') }}">
+<nav id="lessons">
+  {% for lesson, id, label in ((previous, 'previous-lesson', _('Previous')), (following, 'next-lesson', _('Next'))) if lesson %}
+  <a id="{{ id }}" href="{{ url_for('web.read_book', book_id=lesson.id, book_format=lesson.format|lower, shelf=shelf_id, _anchor='play') }}"><small>{{ label }}</small><span dir="auto">{{ lesson.title }}</span></a>
+  {% endfor %}
+</nav>
+<script src="{{ url_for('static', filename='js/lessons.js') }}"></script>
+{% endif %}

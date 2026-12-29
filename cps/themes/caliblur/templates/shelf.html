@@ -46,7 +46,7 @@
     {% for entry in entries %}
     <div class="col-sm-3 col-lg-2 col-6 book session">
       <div class="cover">
-            <a href="{{ url_for('web.show_book', book_id=entry.Books.id) }}" {% if simple==false %}data-bs-toggle="modal" data-bs-target="#bookDetailsModal"{% endif %}>
+            <a href="{{ url_for('web.show_book', book_id=entry.Books.id, shelf=shelf.id) }}" {% if simple==false %}data-bs-toggle="modal" data-bs-target="#bookDetailsModal"{% endif %}>
               <span class="img" title="{{entry.Books.title}}" >
                 {{ image.book_cover(entry.Books) }}
                 {% if entry[2] == True %}<span class="badge read bi bi-check"></span>{% endif %}
@@ -54,7 +54,7 @@
             </a>
       </div>
       <div class="meta">
-        <a href="{{ url_for('web.show_book', book_id=entry.Books.id) }}" {% if simple==false %}data-bs-toggle="modal" data-bs-target="#bookDetailsModal"{% endif %}>
+        <a href="{{ url_for('web.show_book', book_id=entry.Books.id, shelf=shelf.id) }}" {% if simple==false %}data-bs-toggle="modal" data-bs-target="#bookDetailsModal"{% endif %}>
           <p title="{{entry.Books.title}}" class="title">{{entry.Books.title|shortentitle}}</p>
         </a>
         <p class="author">

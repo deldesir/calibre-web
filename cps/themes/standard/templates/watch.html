@@ -15,7 +15,7 @@
 </head>
 <body>
   <header>
-    <a id="back-button" href="{{ url_for('web.show_book', book_id=entry.id) }}">{{_('Back')}}</a>
+    <a id="back-button" href="{{ url_for('web.show_book', book_id=entry.id, shelf=shelf_id) }}">{{_('Back')}}</a>
     <h1 id="title">{{ title }}</h1>
     <button id="start-over" type="button" hidden>{{_('Start over')}}</button>
   </header>
@@ -33,6 +33,7 @@
       <a href="{{ url_for('web.download_link', book_id=entry.id, book_format=videoformat, anyname=entry.id|string + '.' + videoformat) }}">{{_('Download')}}</a>
     {% endif %}
   </p>
+  {% include 'lessons.html' %}
   <script src="{{ url_for('static', filename='js/watch.js') }}"></script>
 </body>
 </html>

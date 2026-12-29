@@ -168,11 +168,11 @@
                                 </button>
                                 <ul class="dropdown-menu" aria-labelledby="listen-in-browser">
                                     {% for format in entry.audio_entries %}
-                                        <li><a href="{{ url_for('web.read_book', book_id=entry.id, book_format=format) }}">{{ format }}</a></li>
+                                        <li><a href="{{ url_for('web.read_book', book_id=entry.id, book_format=format, shelf=request.args.get('shelf')) }}">{{ format }}</a></li>
                                     {% endfor %}
                                 </ul>
                             {% else %}
-                                <a target="_blank" href="{{ url_for('web.read_book', book_id=entry.id, book_format=entry.audio_entries[0]) }}" id="listenbtn" class="btn btn-primary" role="button"><i class="bi bi-music-note"></i> {{ _('Listen in Browser') }} - {{ entry.audio_entries[0] }}</a>
+                                <a target="_blank" href="{{ url_for('web.read_book', book_id=entry.id, book_format=entry.audio_entries[0], shelf=request.args.get('shelf')) }}" id="listenbtn" class="btn btn-primary" role="button"><i class="bi bi-music-note"></i> {{ _('Listen in Browser') }} - {{ entry.audio_entries[0] }}</a>
                             {% endif %}
                         </div>
                     {% endif %}
@@ -184,11 +184,11 @@
                                 </button>
                                 <ul class="dropdown-menu" aria-labelledby="watch-in-browser">
                                     {% for format in entry.video_entries %}
-                                        <li><a href="{{ url_for('web.read_book', book_id=entry.id, book_format=format) }}">{{ format }}</a></li>
+                                        <li><a href="{{ url_for('web.read_book', book_id=entry.id, book_format=format, shelf=request.args.get('shelf')) }}">{{ format }}</a></li>
                                     {% endfor %}
                                 </ul>
                             {% else %}
-                                <a target="_blank" href="{{ url_for('web.read_book', book_id=entry.id, book_format=entry.video_entries[0]) }}" id="watchbtn" class="btn btn-primary" role="button"><i class="bi bi-film"></i> {{ _('Watch in Browser') }} - {{ entry.video_entries[0] }}</a>
+                                <a target="_blank" href="{{ url_for('web.read_book', book_id=entry.id, book_format=entry.video_entries[0], shelf=request.args.get('shelf')) }}" id="watchbtn" class="btn btn-primary" role="button"><i class="bi bi-film"></i> {{ _('Watch in Browser') }} - {{ entry.video_entries[0] }}</a>
                             {% endif %}
                         </div>
                     {% endif %}

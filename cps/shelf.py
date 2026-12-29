@@ -29,7 +29,7 @@ from .cw_login import current_user
 from sqlalchemy.exc import InvalidRequestError, OperationalError
 from sqlalchemy.sql.expression import func, true
 
-from . import calibre_db, config, db, logger, ub
+from . import calibre_db, config, constants, db, logger, ub
 from .render_template import render_title_template
 from .usermanagement import login_required_if_no_ano, user_login_required
 
@@ -359,6 +359,35 @@ def check_shelf_view_permissions(cur_shelf):
     except Exception as e:
         log.error(e)
     return True
+
+
+def lessons_beside(shelf_id, book_id, book_format):
+    """The video or audio file before this one in the order of a shelf, and the one after, each with its id, title and
+    format. None where there is none, or when this visitor may not open the shelf. What they may not see is left out."""
+    cur_shelf = ub.session.query(ub.Shelf).filter(ub.Shelf.id == shelf_id).first() if shelf_id else None
+    if not cur_shelf or not check_shelf_view_permissions(cur_shelf):
+        return None, None
+    formats = [name.upper() for name in constants.EXTENSIONS_VIDEO | constants.EXTENSIONS_AUDIO]
+    videos = book_format.lower() in constants.EXTENSIONS_VIDEO
+
+    # an item with several formats goes on in the one that plays now, or in one of the same kind.
+    # MP4 and MP3 go before the others, since every browser plays them
+    def fits(name):
+        return name == book_format.upper(), (name.lower() in constants.EXTENSIONS_VIDEO) == videos, name in ("MP4", "MP3")
+
+    lessons = {}
+    for lesson in (calibre_db.session.query(db.Books.id, db.Books.title, db.Data.format)
+                   .join(ub.BookShelf, ub.BookShelf.book_id == db.Books.id)
+                   .join(db.Data, db.Data.book == db.Books.id)
+                   .filter(ub.BookShelf.shelf == shelf_id, db.Data.format.in_(formats), calibre_db.common_filters())
+                   .order_by(ub.BookShelf.order, ub.BookShelf.id, db.Data.id)):
+        if lesson.id not in lessons or fits(lesson.format) > fits(lessons[lesson.id].format):
+            lessons[lesson.id] = lesson
+    if book_id not in lessons:
+        return None, None
+    place = list(lessons).index(book_id)
+    row = [None, *lessons.values(), None]
+    return row[place], row[place + 2]
 
 
 # if shelf ID is set, we are editing a shelf

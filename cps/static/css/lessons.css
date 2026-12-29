@@ -1,0 +1,48 @@
+/* The lessons before and after this one on its shelf (lessons.html), the same in every theme */
+#lessons {
+    display: flex;
+    flex: none;
+    padding: 8px 6px;
+    font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+#lessons a {
+    max-width: 50%;
+    box-sizing: border-box;
+    margin: 0 6px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    background: #333;
+    color: #fff;
+    text-decoration: none;
+    /* the audio player's bar lies over the bottom of its page */
+    scroll-margin-bottom: 60px;
+}
+
+#lessons a:hover,
+#lessons a:focus {
+    background: #555;
+}
+
+#lessons #next-lesson {
+    margin-left: auto;
+}
+
+/* at the end, this is the one to tap */
+#lessons #next-lesson.offered {
+    background: #0b5ed7;
+}
+
+#lessons small {
+    display: block;
+    font-size: 13px;
+}
+
+/* a long title takes two lines at most */
+#lessons span {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}

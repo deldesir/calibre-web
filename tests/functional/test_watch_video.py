@@ -37,6 +37,12 @@ def test_go_on_with_a_video_where_it_was_left():
     """Go on with a video where it was left"""
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@scenario("watch_video.feature", "Go from one lesson of a shelf to the next")
+def test_go_from_one_lesson_of_a_shelf_to_the_next():
+    """Go from one lesson of a shelf to the next"""
+
+
 @given("Calibre-Web is running and I am logged in as admin")
 def _(browser, step_context):
     """Calibre-Web is running and I am logged in as admin"""
@@ -146,3 +152,60 @@ def _(browser, step_context):
     assert wait_for(browser, f"{VIDEO}.readyState > 0"), "Expected the video to load"
     assert browser.evaluate_script(f"{VIDEO}.currentTime") < 5
     assert not browser.find_by_id("start-over").first.visible, "Expected nothing to start over"
+
+
+@when("I put two videos on a shelf and open the first one from there")
+def _(browser, tmp_path, step_context):
+    """I put two videos on a shelf and open the first one from there"""
+    browser.find_by_css("#nav_createshelf a").first.click()
+    # these tests may run twice on one machine
+    course = f"A course {time.time():.0f}"
+    browser.fill("title", course)
+    browser.find_by_id("submit").first.click()
+    shelf = browser.find_by_xpath(f"//a[contains(@href, '/shelf/') and contains(., '{course}')]").first["href"]
+    for title in ("The first lesson", "The second lesson"):
+        video = tmp_path / (title + ".webm")
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=320x180:rate=10:duration=4", "-c:v", "libvpx", str(video)], check=True)
+        # the page of the lesson before shows a title too
+        browser.visit(shelf)
+        browser.fill("btn-upload", str(video))
+        assert browser.find_by_id("title").value == title, "Expected to see the video's title"
+        step_context["page"] = browser.url.replace("/admin/book/", "/book/")
+        browser.visit(step_context["page"])
+        browser.find_by_id("add-to-shelf").first.click()
+        browser.find_by_xpath(f"//ul[@id='add-to-shelves']//a[contains(., '{course}')]").first.click()
+        assert browser.is_element_present_by_css("#remove-from-shelves a", wait_time=10), "Expected the video on the shelf"
+    browser.visit(shelf)
+    lesson = "//a[contains(@href, '/book/') and .//*[contains(text(), 'The first lesson')]]"
+    browser.visit(browser.find_by_xpath(lesson).first["href"])
+    browser.visit(browser.find_by_id("watchbtn").first["href"])
+
+
+@then("the second one is offered when the first one ends")
+def _(browser):
+    """the second one is offered when the first one ends"""
+    assert not browser.is_element_present_by_id("previous-lesson"), "Expected nothing before the first lesson"
+    assert browser.find_by_id("next-lesson").first.text.split("\n") == ["Next", "The second lesson"]
+    play(browser)
+    offered = "document.activeElement.id === 'next-lesson' && document.activeElement.className === 'offered'"
+    assert wait_for(browser, offered), "Expected the next lesson to be ready for one key or tap"
+
+
+@then("one click opens it")
+def _(browser):
+    """one click opens it"""
+    browser.find_by_id("next-lesson").first.click()
+    assert browser.is_element_present_by_id("previous-lesson", wait_time=10), "Expected to see the second lesson"
+    assert browser.title.endswith("The second lesson")
+    assert browser.find_by_id("previous-lesson").first.text.split("\n") == ["Previous", "The first lesson"]
+    assert not browser.is_element_present_by_id("next-lesson"), "Expected nothing after the last lesson"
+
+
+@then("it shows no other lesson when it is opened from the library")
+def _(browser, step_context):
+    """it shows no other lesson when it is opened from the library"""
+    browser.visit(step_context["page"])
+    browser.visit(browser.find_by_id("watchbtn").first["href"])
+    assert browser.is_element_present_by_id("video", wait_time=10)
+    assert not browser.is_element_present_by_id("lessons"), "Expected no lesson before or after it"

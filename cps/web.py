@@ -64,6 +64,7 @@ from .usermanagement import user_login_required
 from .string_helper import strip_whitespaces
 from .media_context import get_media_db_filter
 from . import video_page
+from .shelf import lessons_beside
 
 
 feature_support = {
@@ -1889,7 +1890,7 @@ def read_book(book_id, book_format):
                 entries = calibre_db.get_filtered_book(book_id)
                 log.debug("Start mp3 listening for %d", book_id)
                 return render_title_template('listenmp3.html', mp3file=book_id, audioformat=book_format.lower(),
-                                             entry=entries, bookmark=bookmark)
+                                             entry=entries, bookmark=bookmark, **from_shelf(book_id, fileExt))
         for fileExt in constants.EXTENSIONS_IMAGE:
             if book_format.lower() == fileExt:
                 entries = calibre_db.get_filtered_book(book_id)
@@ -1914,7 +1915,8 @@ def read_book(book_id, book_format):
                 # a browser that opens a link names HTML first. A player or a download tool gets the video itself
                 if "text/html" in request.headers.get("Accept", ""):
                     response = make_response(render_title_template('watch.html', entry=book, title=book.title,
-                                                                   videoformat=fileExt, bookmark=bookmark))
+                                                                   videoformat=fileExt, bookmark=bookmark,
+                                                                   **from_shelf(book_id, fileExt)))
                     # the browser's Back button asks for it again too, since the place where it starts has changed
                     response.headers["Cache-Control"] = "no-store"
                 else:
@@ -1936,6 +1938,16 @@ def read_book(book_id, book_format):
         flash(_("Oops! Selected book is unavailable. File does not exist or is not accessible"),
               category="error")
         return redirect(url_for("web.index"))
+
+
+def from_shelf(book_id, book_format):
+    """What the page of a video or an audio file needs when it was opened from a shelf"""
+    shelf_id = request.args.get("shelf", type=int)
+    # a number that a database can't hold is no shelf
+    if shelf_id and not 0 < shelf_id < 2 ** 63:
+        shelf_id = None
+    previous, following = lessons_beside(shelf_id, book_id, book_format)
+    return {"shelf_id": shelf_id, "previous": previous, "following": following}
 
 
 def find_video(book_id, book_format):
