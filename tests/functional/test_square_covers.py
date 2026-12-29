@@ -1,0 +1,106 @@
+"""Square covers feature tests."""
+
+import os
+from urllib.parse import urljoin
+
+import pytest
+from pytest_bdd import (
+    given,
+    parsers,
+    scenario,
+    then,
+    when,
+)
+
+from tests.functional.conftest import login_if_not_logged_in, visit_website
+
+TILES = """[...document.querySelectorAll(".book .cover")].filter((tile) => tile.offsetWidth).map((tile) => {
+    const cover = tile.querySelector("img:last-of-type"), copy = tile.querySelector(".square-cover-blur");
+    const box = tile.getBoundingClientRect(), picture = cover.getBoundingClientRect();
+    return {box: [box.width, box.height].map(Math.round), picture: [picture.width, picture.height].map(Math.round),
+            fit: getComputedStyle(cover).objectFit, copy: copy && getComputedStyle(copy).display};
+})
+"""
+
+
+def tiles(browser):
+    """The covers of the first page, loaded anew"""
+    browser.visit(urljoin(browser.url, "/"))
+    return browser.evaluate_script(TILES)
+
+
+def save_view_settings(browser, square_covers, theme):
+    browser.visit(urljoin(browser.url, "/admin/viewconfig"))
+    browser.find_by_css("[data-bs-target='#collapsefour']").first.click()
+    assert browser.is_element_present_by_css("#collapsefour.show", wait_time=10), "Expected to see the view settings"
+    browser.find_by_xpath(f"//select[@id='config_theme']/option[.='{theme}']").first.click()
+    (browser.check if square_covers else browser.uncheck)("config_square_covers")
+    browser.find_by_css("button[name='submit']").first.click()
+    assert browser.is_element_present_by_id("flash_success", wait_time=10), "Expected to see the settings saved"
+
+
+@pytest.fixture
+def view_settings(browser):
+    """Leaves the window as it was, and the view settings as they are on a new install"""
+    size = browser.driver.get_window_size()
+    yield
+    browser.driver.set_window_size(size["width"], size["height"])
+    save_view_settings(browser, False, "Standard Theme")
+
+
+@scenario("square_covers.feature", "Draw the covers in squares")
+def test_draw_the_covers_in_squares():
+    """Draw the covers in squares"""
+
+
+@given("Calibre-Web is running and I am logged in as admin")
+def _(browser, step_context):
+    """Calibre-Web is running and I am logged in as admin"""
+    visit_website(browser, step_context)
+    login_if_not_logged_in(browser, "Admin", "changeme")
+
+
+@given("the first page shows a book")
+def _(browser):
+    """the first page shows a book"""
+    if not tiles(browser):
+        browser.fill("btn-upload", os.path.join(os.getcwd(), "tests/functional/files/The_King_In_Yellow.epub"))
+        assert browser.is_element_present_by_id("title", wait_time=10), "Expected to see the page of the book"
+
+
+@when(parsers.parse("I choose the theme {theme} and turn on square covers"))
+def _(browser, step_context, view_settings, theme):
+    """I choose the theme <theme> and turn on square covers"""
+    step_context["theme"] = theme
+    save_view_settings(browser, True, theme)
+
+
+def check_squares(browser, copy):
+    covers = tiles(browser)
+    assert covers, "Expected to see a book"
+    for cover in covers:
+        assert cover["box"][0] == cover["box"][1] and cover["picture"] == cover["box"], cover
+        assert (cover["fit"], cover["copy"]) == ("contain", copy), cover
+
+
+@then("each cover on the first page sits whole in a square, over a blurred copy of itself")
+def _(browser):
+    """each cover on the first page sits whole in a square, over a blurred copy of itself"""
+    check_squares(browser, "block")
+
+
+@then(parsers.parse("on a phone the rest of the square is {rest}"))
+def _(browser, rest):
+    """on a phone the rest of the square is <rest>"""
+    browser.driver.set_window_size(500, 800)
+    check_squares(browser, {"blurred": "block", "plain": "none"}[rest])
+
+
+@then("each cover has its own shape again once I turn them off")
+def _(browser, step_context):
+    """each cover has its own shape again once I turn them off"""
+    save_view_settings(browser, False, step_context["theme"])
+    covers = tiles(browser)
+    assert covers and all(cover["copy"] is None for cover in covers), covers
+    # the book is upright, whatever else the library holds
+    assert any(cover["box"][0] < cover["box"][1] for cover in covers), covers

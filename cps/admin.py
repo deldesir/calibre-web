@@ -306,6 +306,7 @@ def before_request():
     g.themes = themes.get_available_themes()
     g.theme = themes.get_theme(config.config_theme)
     g.config_authors_max = config.config_authors_max
+    g.square_covers = config.config_square_covers
     if ('/static/' not in request.path and not config.db_configured and
         request.endpoint not in ('admin.ajax_db_config',
                                  'admin.simulatedbchange',
@@ -901,6 +902,7 @@ def update_view_configuration():
     _config_int(to_save, "config_random_books")
     _config_int(to_save, "config_books_per_page")
     _config_int(to_save, "config_authors_max")
+    _config_checkbox(to_save, "config_square_covers")
     _config_string(to_save, "config_default_language")
     _config_string(to_save, "config_default_locale")
 

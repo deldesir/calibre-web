@@ -2,13 +2,23 @@
     {%- set image_title = book.title if book.title else book.name -%}
     {%- set image_alt = alt if alt else image_title -%}
     {% set srcset = book|get_cover_srcset %}
+    {% set src = url_for('web.get_cover', book_id=book.id, resolution='og', c=book|last_modified) %}
+    {% if g.square_covers %}
+    {# the blurred copy has the addresses of the cover, so a browser asks for the picture once. It's hidden until a
+       style sheet shows it, so a page on paper has each cover once #}
+    <span class="square-cover">
+        <img class="square-cover-blur" srcset="{{ srcset }}" src="{{ src }}" alt="" loading="lazy" hidden />
+        <img class="square-cover-image" srcset="{{ srcset }}" src="{{ src }}" alt="{{ image_alt }}" loading="lazy" />
+    </span>
+    {% else %}
     <img
         class="img-fluid rounded shadow-sm bs5-cover-image kind-{{ book|media_kind }}"
         srcset="{{ srcset }}"
-        src="{{ url_for('web.get_cover', book_id=book.id, resolution='og', c=book|last_modified) }}"
+        src="{{ src }}"
         alt="{{ image_alt }}"
         loading="lazy"
     />
+    {% endif %}
 {%- endmacro %}
 
 {% macro series(series, alt=None) -%}
